@@ -65,6 +65,73 @@ function parseGenAIError(err: any): { isQuotaError: boolean; message: string } {
   return { isQuotaError: false, message: raw || 'Image processing failed. Please try again.' };
 }
 
+function redactSensitiveText(text: string): string {
+  return text
+    .replace(/AIza[0-9A-Za-z\-_]{10,}/g, '[redacted-api-key]')
+    .replace(/([?&]key=)[^&\s]+/gi, '$1[redacted-api-key]')
+    .replace(/data:[a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+/g, '[redacted-image-data]')
+    .replace(/\b[A-Za-z0-9+/]{200,}={0,2}\b/g, '[redacted-base64]');
+}
+
+function describeGoogleError(err: any): { status: unknown; code: unknown; message: string } {
+  let bodyError = err?.error;
+  const rawMessage = typeof err?.message === 'string' ? err.message : '';
+  if (!bodyError && rawMessage) {
+    try {
+      const jsonMatch = rawMessage.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]);
+        bodyError = parsed?.error ?? parsed;
+      }
+    } catch {
+      // The SDK often stores the Google error JSON in Error.message.
+    }
+  }
+  const status = bodyError?.status ?? err?.status ?? err?.statusCode ?? null;
+  const code = bodyError?.code ?? err?.code ?? err?.status ?? null;
+  const messageSource =
+    (typeof bodyError?.message === 'string' && bodyError.message) ||
+    rawMessage ||
+    (err ? String(err) : 'Unknown Google API error');
+  return { status, code, message: redactSensitiveText(messageSource) };
+}
+
+function formatGoogleError(googleError: { status: unknown; code: unknown; message: string }): string {
+  const status = googleError.status == null ? '' : String(googleError.status);
+  const code = googleError.code == null ? '' : String(googleError.code);
+  const label =
+    status && code && status !== code ? `${status} ${code}` : status || code || 'error';
+  return `${label}: ${googleError.message}`;
+}
+
+function describeMissingImage(response: any): {
+  finishReason: unknown;
+  blockReason: unknown;
+  promptFeedback: { blockReason: unknown; safetyRatings: unknown };
+  safetyRatings: unknown;
+  text: string | null;
+} {
+  const candidate = response?.candidates?.[0];
+  const parts = candidate?.content?.parts ?? [];
+  const text = redactSensitiveText(
+    parts
+      .map((part: any) => (typeof part?.text === 'string' ? part.text : ''))
+      .filter(Boolean)
+      .join(' ')
+  ).slice(0, 500);
+  const blockReason = response?.promptFeedback?.blockReason ?? null;
+  return {
+    finishReason: candidate?.finishReason ?? null,
+    blockReason,
+    promptFeedback: {
+      blockReason,
+      safetyRatings: response?.promptFeedback?.safetyRatings ?? null,
+    },
+    safetyRatings: candidate?.safetyRatings ?? null,
+    text: text || null,
+  };
+}
+
 // Clean base64 helper
 function parseBase64Image(dataUri: string): { mimeType: string; data: string } {
   const matches = dataUri.match(/^data:([a-zA-Z0-9]+\/[a-zA-Z0-9-.+]+);base64,(.+)$/);
@@ -153,7 +220,7 @@ Only output pure JSON. Do not wrap in markdown quotes if possible or use standar
 });
 
 /**
- * 2. Anime Transformation using gemini-3.1-flash-image-preview
+ * 2. Anime Transformation using gemini-nano-banana-2.1
  * Preserves user's identity and exact garments into an authentic anime art style.
  */
 app.post('/api/transform-anime', async (req, res) => {
@@ -259,15 +326,12 @@ CORE RULES:
 ${customPrompt ? `Additional User Direction: ${customPrompt}` : ''}
 Output a complete, high-resolution anime illustration.`;
 
-    // Try primary model: gemini-3.1-flash-image-preview
-    // With fallbacks to gemini-3.1-flash-image and gemini-3.1-flash-lite-image if needed
-    const candidateModels = [
-      'gemini-3.1-flash-image-preview',
-      'gemini-3.1-flash-image',
-      'gemini-3.1-flash-lite-image',
-    ];
+    // Nano Banana 2.1 is the image model documented for new projects.
+    // https://ai.google.dev/gemini-api/docs/image-generation
+    const candidateModels = ['gemini-nano-banana-2.1'];
 
     let lastError: any = null;
+    let missingImageReason = '';
     let animeImageUrl = '';
     let usedModel = '';
     let responseNotes = '';
@@ -314,18 +378,32 @@ Output a complete, high-resolution anime illustration.`;
           usedModel = modelName;
           break;
         }
+
+        const missingImage = describeMissingImage(response);
+        const reasonParts = [
+          missingImage.finishReason ? `finishReason=${String(missingImage.finishReason)}` : '',
+          missingImage.blockReason ? `blockReason=${String(missingImage.blockReason)}` : '',
+          missingImage.text ? `text=${missingImage.text}` : '',
+        ].filter(Boolean);
+        missingImageReason = reasonParts.join('; ') || 'model returned no image part';
+        console.error(`Model ${modelName} returned no image part:`, missingImage);
       } catch (err: any) {
-        console.warn(`Model ${modelName} failed:`, err?.message || err);
+        const googleError = describeGoogleError(err);
+        console.error(`Model ${modelName} image generation failed:`, googleError);
         lastError = err;
       }
     }
 
     if (!animeImageUrl) {
       const parsed = parseGenAIError(lastError);
+      const googleError = lastError ? describeGoogleError(lastError) : null;
+      const reason = googleError
+        ? formatGoogleError(googleError)
+        : missingImageReason || parsed.message;
       return res.status(parsed.isQuotaError ? 429 : 500).json({
-        error: parsed.message,
+        error: parsed.isQuotaError ? parsed.message : reason,
         isQuotaError: parsed.isQuotaError,
-        details: lastError?.message || lastError?.toString(),
+        details: googleError?.message || missingImageReason || undefined,
       });
     }
 
