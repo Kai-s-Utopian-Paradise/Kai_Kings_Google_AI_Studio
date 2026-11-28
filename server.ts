@@ -16,7 +16,31 @@ app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // Helper to get Gemini client
+// Two backends:
+// - Default (unchanged): Gemini Developer API with GEMINI_API_KEY (AI Studio key).
+//   Google Cloud Free Trial ($300) credits do NOT pay for this.
+// - Opt-in: Vertex AI when GOOGLE_GENAI_USE_VERTEXAI=true. Auth comes from the
+//   Cloud Run service account (Application Default Credentials), no API key, and
+//   usage bills to the project's Cloud Billing account, where eligible Free Trial
+//   credits apply.
+function useVertexAI(): boolean {
+  return (process.env.GOOGLE_GENAI_USE_VERTEXAI || '').toLowerCase() === 'true';
+}
+
 function getGeminiClient(): GoogleGenAI {
+  if (useVertexAI()) {
+    const project = process.env.GOOGLE_CLOUD_PROJECT;
+    if (!project) {
+      throw new Error('GOOGLE_GENAI_USE_VERTEXAI=true but GOOGLE_CLOUD_PROJECT is not set.');
+    }
+    return new GoogleGenAI({
+      vertexai: true,
+      project,
+      // "global" has the widest Gemini model availability; override if needed.
+      location: process.env.GOOGLE_CLOUD_LOCATION || 'global',
+    });
+  }
+
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY environment variable is not set. Please set it in Settings > Secrets.');
@@ -42,6 +66,13 @@ function parseGenAIError(err: any): { isQuotaError: boolean; message: string } {
     raw.includes('limit: 0');
 
   if (isQuota) {
+    if (useVertexAI()) {
+      return {
+        isQuotaError: true,
+        message:
+          'Vertex AI quota or billing limit reached for this project. Check Vertex AI quotas and the billing account in Google Cloud console.',
+      };
+    }
     return {
       isQuotaError: true,
       message:
@@ -631,6 +662,7 @@ async function setupVite() {
     });
   }
 
+  console.log(`Gemini backend: ${useVertexAI() ? 'Vertex AI' : 'Gemini Developer API (API key)'}`);
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
   });
