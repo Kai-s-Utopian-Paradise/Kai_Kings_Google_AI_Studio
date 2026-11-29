@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Modality } from '@google/genai';
+import { normalizeImageInput, ImageInputError, IMAGE_READ_ERROR, type InlineImage } from './server/imageInput.ts';
 
 dotenv.config();
 
@@ -163,13 +164,22 @@ function describeMissingImage(response: any): {
   };
 }
 
-// Clean base64 helper
-function parseBase64Image(dataUri: string): { mimeType: string; data: string } {
-  const matches = dataUri.match(/^data:([a-zA-Z0-9]+\/[a-zA-Z0-9-.+]+);base64,(.+)$/);
-  if (matches) {
-    return { mimeType: matches[1], data: matches[2] };
+// Image payload helper: accepts a data URL or raw base64/base64url and returns clean
+// standard base64 + a supported mimeType. Sends a 400 JSON error and returns null otherwise.
+function readImageOr400(res: express.Response, input: unknown): InlineImage | null {
+  try {
+    return normalizeImageInput(input);
+  } catch (err) {
+    const message = err instanceof ImageInputError ? err.message : IMAGE_READ_ERROR;
+    res.status(400).json({ error: message, isImageError: true });
+    return null;
   }
-  return { mimeType: 'image/jpeg', data: dataUri.replace(/^data:image\/[a-z]+;base64,/, '') };
+}
+
+// Text / analysis model. Override with TEXT_MODEL.
+const DEFAULT_TEXT_MODEL = 'gemini-3.8-flash';
+function getTextModel(): string {
+  return (process.env.TEXT_MODEL || '').trim() || DEFAULT_TEXT_MODEL;
 }
 
 // ---------------------------------------------------------------------------
@@ -291,7 +301,7 @@ function getAnimeLockPrompt(): string {
 }
 
 /**
- * 1. Deep Feature & Garment Analysis using gemini-3.8-flash
+ * 1. Deep Feature & Garment Analysis using the text model (TEXT_MODEL, default gemini-3.8-flash)
  * Scans the user's portrait/outfit and identifies distinct facial features, hair structure,
  * and intricate garment attributes (textures, patterns, color schemes, cuts, accessories).
  */
@@ -302,8 +312,10 @@ app.post('/api/analyze-features', async (req, res) => {
       return res.status(400).json({ error: 'Image data is required' });
     }
 
+    const image = readImageOr400(res, imageBase64);
+    if (!image) return;
+    const { mimeType, data } = image;
     const ai = getGeminiClient();
-    const { mimeType, data } = parseBase64Image(imageBase64);
 
     const prompt = `Analyze this image in extreme high-fidelity detail for an anime conversion that MUST maintain 100% accurate, identical personal features and garment details.
 The subject is a man wearing men's micro wear. Pay special attention to his cut (men's thong, g-string, side-tie g-string, cheeky brief, or low-rise bikini brief), recording exact strap widths, waistbands, front pouch shape, rear coverage, leg cuts, seam stitching, and contour lines. If the back cut is not visible, assume it is a thong.
@@ -329,7 +341,7 @@ Return your analysis in valid JSON format matching this exact JSON structure:
 Only output pure JSON. Do not wrap in markdown quotes if possible or use standard json blocks.`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: getTextModel(),
       contents: {
         parts: [
           {
@@ -389,8 +401,10 @@ app.post('/api/transform-anime', async (req, res) => {
       return res.status(400).json({ error: 'Image data is required' });
     }
 
+    const image = readImageOr400(res, imageBase64);
+    if (!image) return;
+    const { mimeType, data } = image;
     const ai = getImageClient();
-    const { mimeType, data } = parseBase64Image(imageBase64);
 
     // Style preset descriptions tailored for authentic Japanese anime aesthetics
     const styleDescriptions: Record<string, string> = {
@@ -537,8 +551,10 @@ app.post('/api/edit-anime', async (req, res) => {
       return res.status(400).json({ error: 'currentAnimeImage and editPrompt are required' });
     }
 
+    const image = readImageOr400(res, currentAnimeImage);
+    if (!image) return;
+    const { mimeType, data } = image;
     const ai = getImageClient();
-    const { mimeType, data } = parseBase64Image(currentAnimeImage);
 
     const fullEditPrompt = `Edit this anime image according to these specific instructions while strictly maintaining the character's facial identity, anime art style, and clothing continuity:
 ${editPrompt}
@@ -614,8 +630,10 @@ app.post('/api/animelock', async (req, res) => {
       return res.status(400).json({ error: 'Image data is required' });
     }
 
+    const image = readImageOr400(res, imageBase64);
+    if (!image) return;
+    const { mimeType, data } = image;
     const ai = getImageClient();
-    const { mimeType, data } = parseBase64Image(imageBase64);
     const result = await generateImage(
       ai,
       [{ inlineData: { mimeType, data } }, { text: getAnimeLockPrompt() }],
@@ -662,6 +680,7 @@ async function setupVite() {
 
   console.log(`Gemini backend: ${useVertexAI() ? 'Vertex AI' : 'Gemini Developer API (API key)'}`);
   console.log(`Image models: ${getImageModels().join(', ')}`);
+  console.log(`Text model: ${getTextModel()}`);
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
   });

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Header } from './components/Header';
 import { ImageUploader } from './components/ImageUploader';
+import { prepareImageForUpload, describePrepError } from './lib/prepareImage';
 import { FidelityPanel } from './components/FidelityPanel';
 import { StyleSelector } from './components/StyleSelector';
 import { ComparisonViewer } from './components/ComparisonViewer';
@@ -79,7 +80,7 @@ export default function App() {
     }
   }, [savedHistory]);
 
-  // Deep Scan Features with Gemini 3.8 Flash
+  // Deep Scan Features with the server's text model (TEXT_MODEL, default gemini-3.8-flash)
   const scanFeatures = async (imageDataUrl: string) => {
     setIsAnalyzing(true);
     setErrorMessage(null);
@@ -115,7 +116,16 @@ export default function App() {
   };
 
   // Image Selection Handler (Upload, Camera, or Preset)
-  const handleImageSelected = (imageDataUrl: string, sampleInfo?: SampleGarmentPreset) => {
+  // Every source (upload, camera, sample SVG card, history) is normalized to JPEG/PNG/WebP
+  // base64 here, so the API never receives SVG, HEIC or oversized images.
+  const handleImageSelected = async (rawImage: string, sampleInfo?: SampleGarmentPreset) => {
+    let imageDataUrl: string;
+    try {
+      imageDataUrl = await prepareImageForUpload(rawImage);
+    } catch (err) {
+      setErrorMessage(describePrepError(err));
+      return;
+    }
     setReferenceImage(imageDataUrl);
     setTransformedAnimeImage(null);
     setHistoryVersions([]);
@@ -373,6 +383,7 @@ export default function App() {
                 onImageSelected={handleImageSelected}
                 onOpenCamera={() => setIsCameraOpen(true)}
                 isAnalyzing={isAnalyzing}
+                onImageError={setErrorMessage}
               />
             </div>
 
