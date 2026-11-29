@@ -1,12 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Upload, Camera, Sparkles, Image as ImageIcon, CheckCircle, RefreshCw } from 'lucide-react';
 import { SAMPLE_GARMENTS, SampleGarmentPreset } from '../data/samplePresets';
+import { prepareImageForUpload, describePrepError } from '../lib/prepareImage';
 
 interface ImageUploaderProps {
   currentImage: string | null;
   onImageSelected: (imageDataUrl: string, sampleInfo?: SampleGarmentPreset) => void;
   onOpenCamera: () => void;
   isAnalyzing: boolean;
+  onImageError?: (message: string) => void;
 }
 
 export const ImageUploader: React.FC<ImageUploaderProps> = ({
@@ -14,9 +16,23 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
   onImageSelected,
   onOpenCamera,
   isAnalyzing,
+  onImageError,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Converts any picked file (JPEG/PNG/WebP/HEIC/GIF...) to API-ready JPEG/PNG/WebP base64.
+  const handleFile = async (file: Blob, fileName?: string) => {
+    try {
+      const dataUrl = await prepareImageForUpload(file, fileName);
+      onImageSelected(dataUrl);
+    } catch (err) {
+      onImageError?.(describePrepError(err));
+    }
+  };
+
+  const isImageFile = (file: File) =>
+    file.type.startsWith('image/') || /\.(heic|heif|jpe?g|png|webp|gif)$/i.test(file.name);
 
   // Clipboard paste listener
   useEffect(() => {
@@ -27,13 +43,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
         if (items[i].type.indexOf('image') !== -1) {
           const blob = items[i].getAsFile();
           if (blob) {
-            const reader = new FileReader();
-            reader.onload = (event) => {
-              if (event.target?.result) {
-                onImageSelected(event.target.result as string);
-              }
-            };
-            reader.readAsDataURL(blob);
+            void handleFile(blob, blob.name);
           }
           break;
         }
@@ -41,33 +51,25 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
     };
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [onImageSelected]);
+  }, [onImageSelected, onImageError]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        if (event.target?.result) {
-          onImageSelected(event.target.result as string);
-        }
-      };
-      reader.readAsDataURL(file);
+      void handleFile(file, file.name);
     }
+    // Allow picking the same file again after an error.
+    e.target.value = '';
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        if (event.target?.result) {
-          onImageSelected(event.target.result as string);
-        }
-      };
-      reader.readAsDataURL(file);
+    if (file && isImageFile(file)) {
+      void handleFile(file, file.name);
+    } else if (file) {
+      onImageError?.('Image could not be read, please re-upload as JPG or PNG');
     }
   };
 
@@ -92,7 +94,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*"
+          accept="image/*,.heic,.heif"
           className="hidden"
           onChange={handleFileChange}
         />
