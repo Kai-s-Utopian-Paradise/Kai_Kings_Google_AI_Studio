@@ -306,7 +306,7 @@ app.post('/api/analyze-features', async (req, res) => {
     const { mimeType, data } = parseBase64Image(imageBase64);
 
     const prompt = `Analyze this image in extreme high-fidelity detail for an anime conversion that MUST maintain 100% accurate, identical personal features and garment details.
-Pay special attention if the person is in base layers or undergarments (such as bralette and brief sets, sculpting bodysuits, undershirts, boxer briefs, seamless intimate layers, or camisoles), recording exact strap widths, waistbands, leg cuts, seam stitching, and contour lines.
+The subject is a man wearing men's micro wear. Pay special attention to his cut (men's thong, g-string, side-tie g-string, cheeky brief, or low-rise bikini brief), recording exact strap widths, waistbands, front pouch shape, rear coverage, leg cuts, seam stitching, and contour lines. If the back cut is not visible, assume it is a thong.
 Return your analysis in valid JSON format matching this exact JSON structure:
 {
   "personalFeatures": {
@@ -317,7 +317,7 @@ Return your analysis in valid JSON format matching this exact JSON structure:
     "expression": "Facial expression and head angle"
   },
   "garmentDetails": {
-    "primaryGarments": ["List of distinct garments (e.g., undergarment bralette & briefs set, sculpting bodysuit, ribbed undershirt, boxer briefs, compression base layer)"],
+    "primaryGarments": ["List of distinct garments (e.g., men's black thong, men's g-string, side-tie g-string, cheeky brief, low-rise bikini brief; if the back cut is not visible, call it a thong)"],
     "colors": ["List of primary and accent colors detected in clothing"],
     "patternsAndPrints": "Detailed description of any patterns, stripes, florals, graphics, embroideries, weaves, or logos",
     "texturesAndFabrics": "Description of materials (e.g., micro-rib knit, modal stretch, matte cotton, silk-satin, seamless microfiber)",
@@ -426,27 +426,45 @@ CRITICAL GARMENT REPLICATION REQUIREMENTS:
 `;
     }
 
+    // Backward compatibility for silhouette values saved by older versions of the app.
+    const LEGACY_SILHOUETTE_MAP: Record<string, string> = {
+      Thongs: 'Thong',
+      'Micro Wear': 'G-string',
+      'Cheeky Brief & Strings': 'Side-tie G-string',
+      'Seamless High-Waist': 'Low-rise bikini brief',
+    };
+    const silhouette = LEGACY_SILHOUETTE_MAP[undergarmentSilhouette] || undergarmentSilhouette;
+
+    const silhouetteSpecs: Record<string, string> = {
+      Thong: `
+CRITICAL MEN'S MICRO WEAR SILHOUETTE (THONG):
+- Render a men's THONG on the man's male body: full front pouch, thin rear strap, mid-to-low-rise elastic waistband, and clean edge binding.
+- Keep his masculine build and proportions; integrate the thong into the anime cel shading with clean contour lines.`,
+      'G-string': `
+CRITICAL MEN'S MICRO WEAR SILHOUETTE (G-STRING):
+- Render a men's G-STRING on the man's male body: minimal front pouch, string back, and a thin string waistband.
+- Keep his masculine build and proportions; render the strings with crisp, fine anime inking.`,
+      'Side-tie G-string': `
+CRITICAL MEN'S MICRO WEAR SILHOUETTE (SIDE-TIE G-STRING):
+- Render a men's SIDE-TIE G-STRING on the man's male body: front pouch, string back, and tie cords knotted at each hip.
+- Keep his masculine build and proportions; show the hip ties with clean cel highlights.`,
+      'Cheeky brief': `
+CRITICAL MEN'S MICRO WEAR SILHOUETTE (CHEEKY BRIEF):
+- Render a men's CHEEKY BRIEF on the man's male body: front pouch, partial rear coverage riding up the cheeks, low-rise waistband.
+- Keep his masculine build and proportions with clean anime contour lines.`,
+      'Low-rise bikini brief': `
+CRITICAL MEN'S MICRO WEAR SILHOUETTE (LOW-RISE BIKINI BRIEF):
+- Render a men's LOW-RISE BIKINI BRIEF on the man's male body: front pouch, full back coverage, low-rise waistband, and high-cut leg openings.
+- Keep his masculine build and proportions with clean anime contour lines.`,
+    };
+
     let silhouetteInstructions = '';
-    if (undergarmentSilhouette && undergarmentSilhouette !== 'Auto-Detect') {
-      if (undergarmentSilhouette === 'Thongs') {
-        silhouetteInstructions = `
-CRITICAL UNDERGARMENT SILHOUETTE SPECIFICATION (THONGS CUT):
-- The undergarment bottoms MUST be rendered with a high-leg THONGS cut silhouette: minimal rear coverage with a sleek arched back string contour, high-cut leg openings accentuating hip lines, fine elastic waistband, and seamless edge binding.
-- Ensure the thong silhouette integrates flawlessly into the anime cel shading with elegant anime contour lines.`;
-      } else if (undergarmentSilhouette === 'Cheeky Brief & Strings') {
-        silhouetteInstructions = `
-CRITICAL UNDERGARMENT SILHOUETTE SPECIFICATION (CHEEKY BRIEF & STRINGS):
-- The undergarment MUST be rendered with a CHEEKY BRIEF & STRINGS cut: cheeky rear arch coverage, fine string-tie side cords / dual hip cords at the hip crest, contoured waistline, and refined elastic edge seams.
-- Render with delicate anime inking and clean cel highlights on the hip cords.`;
-      } else if (undergarmentSilhouette === 'Micro Wear') {
-        silhouetteInstructions = `
-CRITICAL UNDERGARMENT SILHOUETTE SPECIFICATION (MICRO WEAR):
-- The undergarment MUST be rendered with an ultra-minimal MICRO WEAR silhouette: delicate micro-straps, minimal triangle coverage, ultra-fine elastic edge cords, and sleek body-contouring lines in high-end Japanese anime studio style.`;
-      } else if (undergarmentSilhouette === 'Seamless High-Waist') {
-        silhouetteInstructions = `
-CRITICAL UNDERGARMENT SILHOUETTE SPECIFICATION (SEAMLESS HIGH-WAIST):
-- The undergarment MUST be rendered with a SEAMLESS HIGH-WAIST brief silhouette: high-rise waistline hugging the natural waist, flattering retro contour lines, wide comfortable waistband, and seamless bonded leg openings.`;
-      }
+    if (silhouette && silhouette !== 'Auto-Detect') {
+      silhouetteInstructions = silhouetteSpecs[silhouette] || silhouetteSpecs['Thong'];
+    } else {
+      silhouetteInstructions = `
+MEN'S MICRO WEAR SILHOUETTE (AUTO-DETECT):
+- Replicate the exact men's micro wear cut from the photo on the man's male body. If the back cut is not visible, render it as a thong.`;
     }
 
     let identityInstructions = '';
@@ -469,7 +487,7 @@ ${silhouetteInstructions}
 ${identityInstructions}
 
 CORE RULES:
-1. Maintain ${garmentFidelity === 'strict' ? '100% STRICT IDENTICAL REPLICATION' : 'accurate stylized adaptation'} of all garments and undergarments worn by the subject (including bralettes, briefs, bodysuits, undershirts, boxer briefs, straps, waistbands, seam bindings, ribbing, and fabric finish). The clothing/undergarments must be instantly recognizable as the exact garments in the source image, rendered in crisp anime cel-shading with accurate folds, seams, logos, patterns, and fabric drape with tasteful, elegant anime studio craftsmanship.
+1. Maintain ${garmentFidelity === 'strict' ? '100% STRICT IDENTICAL REPLICATION' : 'accurate stylized adaptation'} of all garments and undergarments worn by the subject (including his men's thongs, g-strings, side-tie g-strings, cheeky briefs, low-rise bikini briefs, front pouches, straps, waistbands, seam bindings, and fabric finish), always on his male body. The clothing/undergarments must be instantly recognizable as the exact garments in the source image, rendered in crisp anime cel-shading with accurate folds, seams, logos, patterns, and fabric drape with tasteful, elegant anime studio craftsmanship.
 2. Maintain the subject's distinct identity and facial structure: the viewer must immediately recognize the person transformed into anime form.
 3. Masterful Japanese anime art direction: elegant clean line art, master-level anime shading and highlights, balanced composition.
 ${customPrompt ? `Additional User Direction: ${customPrompt}` : ''}
@@ -489,7 +507,7 @@ Output a complete, high-resolution anime illustration.`;
       animeImageUrl: result.imageUrl,
       usedModel: result.usedModel,
       stylePreset,
-      undergarmentSilhouette,
+      undergarmentSilhouette: silhouette,
       notes: result.notes,
     });
   } catch (error: any) {
