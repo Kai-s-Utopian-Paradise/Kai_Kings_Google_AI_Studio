@@ -28,7 +28,7 @@ import { CameraModal } from './components/CameraModal';
 import { ExportModal } from './components/ExportModal';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { TextToAnimeModal } from './components/TextToAnimeModal';
-import { FeatureAnalysis, TransformationItem, UndergarmentSilhouette } from './types';
+import { FeatureAnalysis, TransformationItem, UndergarmentSilhouette, normalizeSilhouette } from './types';
 import { SampleGarmentPreset } from './data/samplePresets';
 
 export default function App() {
@@ -41,7 +41,7 @@ export default function App() {
   const [selectedStyle, setSelectedStyle] = useState<string>('Makoto Shinkai');
   const [garmentFidelity, setGarmentFidelity] = useState<'strict' | 'stylized'>('strict');
   const [identityFidelity, setIdentityFidelity] = useState<number>(95);
-  const [selectedSilhouette, setSelectedSilhouette] = useState<UndergarmentSilhouette>('Cheeky Brief & Strings');
+  const [selectedSilhouette, setSelectedSilhouette] = useState<UndergarmentSilhouette>('Thong');
   const [aspectRatio, setAspectRatio] = useState<string>('3:4');
   const [customPrompt, setCustomPrompt] = useState<string>('');
 
@@ -134,7 +134,7 @@ export default function App() {
           primaryGarments: [sampleInfo.title, sampleInfo.silhouetteType],
           patternsAndPrints: sampleInfo.garmentDescription,
           texturesAndFabrics: sampleInfo.keyFeatures.join(', '),
-          structuralElements: `${sampleInfo.silhouetteType} with authentic undergarment strap widths, elastic waistband bindings, contour seamlines, and second-skin base layer silhouette`,
+          structuralElements: `${sampleInfo.silhouetteType} on a man's body with accurate strap widths, front pouch, elastic waistband, and rear coverage`,
         },
       });
     } else {
@@ -271,7 +271,7 @@ export default function App() {
     setSelectedStyle(item.stylePreset);
     setGarmentFidelity(item.garmentFidelity);
     setIdentityFidelity(item.identityFidelity);
-    if (item.undergarmentSilhouette) setSelectedSilhouette(item.undergarmentSilhouette);
+    if (item.undergarmentSilhouette) setSelectedSilhouette(normalizeSilhouette(item.undergarmentSilhouette));
     if (item.analysis) setAnalysis(item.analysis);
   };
 
@@ -291,21 +291,21 @@ export default function App() {
           <div className="space-y-1">
             <div className="flex items-center space-x-2">
               <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-400 text-[10px] font-mono font-semibold uppercase tracking-wider border border-rose-500/30">
-                Undergarment &amp; Identity Preserved
+                Micro Wear &amp; Identity Preserved
               </span>
               <span className="text-xs text-zinc-400 font-mono">
                 Powered by Nano Banana 2.1 (gemini-nano-banana-2.1)
               </span>
             </div>
             <h2 className="text-sm sm:text-base font-bold text-white">
-              Transform into accurate, identical Japanese anime art while locking your undergarments, foundation silhouettes, fabrics, and facial traits
+              Transform into accurate, identical Japanese anime art while locking your thongs and micro wear cut, fabrics, and facial traits
             </h2>
           </div>
 
           <div className="flex items-center space-x-3 text-xs text-zinc-400 shrink-0">
             <div className="flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              <span>Undergarment Strap &amp; Seam Tracking</span>
+              <span>Strap, Pouch &amp; Waistband Tracking</span>
             </div>
             <div className="flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -352,7 +352,7 @@ export default function App() {
               <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
                 <div className="flex items-center space-x-2">
                   <Shirt className="w-4 h-4 text-rose-400" />
-                  <h3 className="text-sm font-bold text-white">1. Reference Outfit / Undergarment Base Layer</h3>
+                  <h3 className="text-sm font-bold text-white">1. Reference Fit / Thong &amp; Micro Wear</h3>
                 </div>
                 {referenceImage && (
                   <button

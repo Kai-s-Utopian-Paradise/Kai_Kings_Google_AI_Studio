@@ -33,10 +33,34 @@ export interface AnimeStyle {
 
 export type UndergarmentSilhouette =
   | 'Auto-Detect'
-  | 'Thongs'
-  | 'Cheeky Brief & Strings'
-  | 'Micro Wear'
-  | 'Seamless High-Waist';
+  | 'Thong'
+  | 'G-string'
+  | 'Side-tie G-string'
+  | 'Cheeky brief'
+  | 'Low-rise bikini brief';
+
+// Maps silhouette values saved by older versions of the app to Kai's current cuts.
+const LEGACY_SILHOUETTE_MAP: Record<string, UndergarmentSilhouette> = {
+  Thongs: 'Thong',
+  'Micro Wear': 'G-string',
+  'Cheeky Brief & Strings': 'Side-tie G-string',
+  'Seamless High-Waist': 'Low-rise bikini brief',
+};
+
+const CURRENT_SILHOUETTES: UndergarmentSilhouette[] = [
+  'Auto-Detect',
+  'Thong',
+  'G-string',
+  'Side-tie G-string',
+  'Cheeky brief',
+  'Low-rise bikini brief',
+];
+
+export function normalizeSilhouette(value: string | undefined | null): UndergarmentSilhouette {
+  if (!value) return 'Thong';
+  if ((CURRENT_SILHOUETTES as string[]).includes(value)) return value as UndergarmentSilhouette;
+  return LEGACY_SILHOUETTE_MAP[value] || 'Thong';
+}
 
 export interface SilhouettePresetOption {
   id: string;
