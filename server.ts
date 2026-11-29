@@ -231,7 +231,7 @@ async function generateImage(ai: GoogleGenAI, parts: ImagePart[], aspectRatio: s
       console.log(`Image generation with model: ${modelName} (${useVertexAI() ? 'Vertex AI' : 'API key'})`);
       const response = await ai.models.generateContent({
         model: modelName,
-        contents: { parts },
+        contents: [{ role: 'user', parts }],
         config: {
           responseModalities: [Modality.TEXT, Modality.IMAGE],
           imageConfig: {
@@ -342,7 +342,8 @@ Only output pure JSON. Do not wrap in markdown quotes if possible or use standar
 
     const response = await ai.models.generateContent({
       model: getTextModel(),
-      contents: {
+      contents: [{
+        role: 'user',
         parts: [
           {
             inlineData: {
@@ -354,7 +355,7 @@ Only output pure JSON. Do not wrap in markdown quotes if possible or use standar
             text: prompt,
           },
         ],
-      },
+      }],
       config: {
         responseMimeType: 'application/json',
       },
