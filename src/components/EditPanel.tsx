@@ -50,7 +50,7 @@ export const EditPanel: React.FC<EditPanelProps> = ({
           <div>
             <h3 className="text-sm font-bold text-white">Interactive Prompt Editor</h3>
             <p className="text-[11px] text-zinc-400">
-              Refine atmosphere, weather, effects, and background using gemini-3.1-flash-image-preview
+              Refine atmosphere, weather, effects, and background using Nano Banana 2.1
             </p>
           </div>
         </div>

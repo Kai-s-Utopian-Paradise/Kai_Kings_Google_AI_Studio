@@ -143,26 +143,35 @@ export default function App() {
   };
 
   // Run Anime Transformation
-  const handleTransform = async () => {
+  // mode 'animelock' uses the fixed AnimeLock prompt (MAPPA-style 2D cel, vertical 9:16).
+  const handleTransform = async (mode: 'standard' | 'animelock' = 'standard') => {
     if (!referenceImage || isTransforming) return;
     setIsTransforming(true);
     setErrorMessage(null);
+    const isAnimeLock = mode === 'animelock';
+    const stylePresetUsed = isAnimeLock ? 'AnimeLock' : selectedStyle;
 
     try {
-      const res = await fetch('/api/transform-anime', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: referenceImage,
-          stylePreset: selectedStyle,
-          garmentFidelity,
-          identityFidelity,
-          undergarmentSilhouette: selectedSilhouette,
-          customPrompt,
-          aspectRatio,
-          analysis,
-        }),
-      });
+      const res = isAnimeLock
+        ? await fetch('/api/animelock', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ imageBase64: referenceImage }),
+          })
+        : await fetch('/api/transform-anime', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              imageBase64: referenceImage,
+              stylePreset: selectedStyle,
+              garmentFidelity,
+              identityFidelity,
+              undergarmentSilhouette: selectedSilhouette,
+              customPrompt,
+              aspectRatio,
+              analysis,
+            }),
+          });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -173,6 +182,8 @@ export default function App() {
       }
 
       const generatedUrl = data.animeImageUrl;
+      // Keep follow-up edits in the AnimeLock vertical frame.
+      if (isAnimeLock) setAspectRatio('9:16');
       setTransformedAnimeImage(generatedUrl);
       setHistoryVersions([generatedUrl]);
       setActiveVersionIndex(0);
@@ -184,11 +195,11 @@ export default function App() {
         originalImage: referenceImage,
         currentAnimeImage: generatedUrl,
         historyVersions: [generatedUrl],
-        stylePreset: selectedStyle,
+        stylePreset: stylePresetUsed,
         garmentFidelity,
         identityFidelity,
         undergarmentSilhouette: selectedSilhouette,
-        customPrompt,
+        customPrompt: isAnimeLock ? undefined : customPrompt,
         analysis: analysis || undefined,
         usedModel: data.usedModel,
         notes: data.notes,
@@ -283,7 +294,7 @@ export default function App() {
                 Undergarment &amp; Identity Preserved
               </span>
               <span className="text-xs text-zinc-400 font-mono">
-                Powered by gemini-3.1-flash-image-preview
+                Powered by Nano Banana 2.1 (gemini-nano-banana-2.1)
               </span>
             </div>
             <h2 className="text-sm sm:text-base font-bold text-white">
@@ -390,7 +401,7 @@ export default function App() {
 
             {/* Big Action Transform Button */}
             <button
-              onClick={handleTransform}
+              onClick={() => handleTransform('standard')}
               disabled={!referenceImage || isTransforming || isAnalyzing}
               className="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-rose-600 via-pink-600 to-purple-600 hover:opacity-95 disabled:opacity-40 text-white font-bold text-sm tracking-wide transition shadow-xl shadow-rose-600/25 flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
             >
@@ -406,6 +417,21 @@ export default function App() {
                   <ChevronRight className="w-4 h-4 ml-1" />
                 </>
               )}
+            </button>
+
+            {/* AnimeLock: fixed prompt, MAPPA-style 2D cel, vertical 9:16 */}
+            <button
+              onClick={() => handleTransform('animelock')}
+              disabled={!referenceImage || isTransforming || isAnalyzing}
+              title="Same locked prompt every time. Your photo carries the outfit and setting."
+              className="w-full py-3 px-6 rounded-2xl border border-rose-500/40 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 text-rose-200 font-semibold text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+            >
+              {isTransforming ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Wand2 className="w-4 h-4 text-rose-400" />
+              )}
+              <span>AnimeLock (MAPPA 2D cel, 9:16)</span>
             </button>
           </div>
 
@@ -462,7 +488,7 @@ export default function App() {
                   </div>
                   <div className="flex items-start space-x-2 text-xs text-zinc-300">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Natural language prompt editing with gemini-3.1-flash-image-preview</span>
+                    <span>Natural language prompt editing with Nano Banana 2.1</span>
                   </div>
                 </div>
               </div>
@@ -473,7 +499,7 @@ export default function App() {
 
       {/* Footer */}
       <footer className="border-t border-zinc-800/80 py-4 bg-zinc-950 text-center text-xs text-zinc-500 font-mono">
-        Anime Garment &amp; Identity Studio • Powered by Gemini 3.1 Flash Image &amp; Gemini 3.8 Flash
+        Anime Garment &amp; Identity Studio • Powered by Nano Banana 2.1 &amp; Gemini 3.8 Flash
       </footer>
 
       {/* Modals */}

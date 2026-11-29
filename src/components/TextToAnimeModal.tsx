@@ -153,7 +153,7 @@ export const TextToAnimeModal: React.FC<TextToAnimeModalProps> = ({
               {isGenerating ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Creating Anime Illustration (gemini-3.1-flash-image-preview)...</span>
+                  <span>Creating Anime Illustration (Nano Banana 2.1)...</span>
                 </>
               ) : (
                 <>
