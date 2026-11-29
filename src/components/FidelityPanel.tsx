@@ -32,37 +32,44 @@ interface FidelityPanelProps {
 
 const SILHOUETTE_PRESETS: SilhouettePresetOption[] = [
   {
-    id: 'thongs',
-    name: 'Thongs',
-    shortDesc: 'Minimal rear coverage, high-leg cut arches, and fine elastic waistband',
-    coverage: 'Minimal Back',
-    badge: 'High-Leg Arch',
+    id: 'thong',
+    name: 'Thong',
+    shortDesc: 'Thin rear strap, full front pouch, mid-to-low-rise waistband',
+    coverage: 'Strap Back',
+    badge: 'Default',
   },
   {
-    id: 'cheeky_strings',
-    name: 'Cheeky Brief & Strings',
-    shortDesc: 'Cheeky coverage with string tie side cords, dual hip cords & sculpted seams',
+    id: 'g_string',
+    name: 'G-string',
+    shortDesc: 'String back and string waistband with a minimal front pouch',
+    coverage: 'String Back',
+    badge: 'String Waist',
+  },
+  {
+    id: 'side_tie_g_string',
+    name: 'Side-tie G-string',
+    shortDesc: 'G-string with tie cords knotted at the hips',
+    coverage: 'String Back',
+    badge: 'Hip Ties',
+  },
+  {
+    id: 'cheeky_brief',
+    name: 'Cheeky brief',
+    shortDesc: 'Partial rear coverage that rides up the cheeks, front pouch',
     coverage: 'Cheeky',
-    badge: 'String Sides',
+    badge: 'Partial Back',
   },
   {
-    id: 'micro_wear',
-    name: 'Micro Wear',
-    shortDesc: 'Ultra-minimal micro wear lines with delicate micro-straps & bonded edges',
-    coverage: 'Micro Cut',
-    badge: 'Ultra-Minimal',
-  },
-  {
-    id: 'high_waist',
-    name: 'Seamless High-Waist',
-    shortDesc: 'High-rise waistline reaching natural waist with contoured compression',
-    coverage: 'Fuller Rise',
-    badge: 'Contoured',
+    id: 'low_rise_bikini_brief',
+    name: 'Low-rise bikini brief',
+    shortDesc: 'Full back coverage, low rise, high-cut leg',
+    coverage: 'Full Back',
+    badge: 'Low Rise',
   },
   {
     id: 'auto',
     name: 'Auto-Detect',
-    shortDesc: 'Faithfully replicate exact undergarment cut detected from uploaded photo',
+    shortDesc: 'Match the exact cut in your photo (assumes thong if the back is not visible)',
     coverage: 'Adaptive',
     badge: 'From Photo',
   },
@@ -90,9 +97,9 @@ export const FidelityPanel: React.FC<FidelityPanelProps> = ({
             <ShieldCheck className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-white">Identity &amp; Undergarment Fidelity Engine</h3>
+            <h3 className="text-sm font-bold text-white">Identity &amp; Micro Wear Fidelity Engine</h3>
             <p className="text-[11px] text-zinc-400">
-              Guarantees 1:1 precision for clothing cuts, undergarment seams, and facial traits
+              Guarantees 1:1 precision for your cut, straps, waistband, and facial traits
             </p>
           </div>
         </div>
@@ -148,7 +155,7 @@ export const FidelityPanel: React.FC<FidelityPanelProps> = ({
           <p className="text-[10px] text-zinc-500">
             {garmentFidelity === 'strict'
               ? 'Locks exact seam lines, straps, waistband elastic, and fabric cut.'
-              : 'Adapts undergarments harmoniously into anime studio aesthetics.'}
+              : 'Adapts your micro wear harmoniously into anime studio aesthetics.'}
           </p>
         </div>
 
@@ -194,7 +201,7 @@ export const FidelityPanel: React.FC<FidelityPanelProps> = ({
           <span className="text-[10px] text-zinc-500 font-mono">Toggles transformation cut</span>
         </div>
         <p className="text-[11px] text-zinc-400">
-          Quickly switch the undergarment silhouette. The transformation engine automatically adapts waistbands, leg arches, and strap structures accordingly:
+          Pick your cut. The transformation draws it on your body and adapts the waistband, pouch, rear coverage, and straps to match:
         </p>
 
         {/* Presets Grid */}
