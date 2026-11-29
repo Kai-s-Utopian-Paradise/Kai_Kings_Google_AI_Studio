@@ -2,7 +2,7 @@ import express from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Modality } from '@google/genai';
 
 dotenv.config();
 
@@ -27,7 +27,7 @@ function useVertexAI(): boolean {
   return (process.env.GOOGLE_GENAI_USE_VERTEXAI || '').toLowerCase() === 'true';
 }
 
-function getGeminiClient(): GoogleGenAI {
+function getGeminiClient(locationOverride?: string): GoogleGenAI {
   if (useVertexAI()) {
     const project = process.env.GOOGLE_CLOUD_PROJECT;
     if (!project) {
@@ -37,7 +37,7 @@ function getGeminiClient(): GoogleGenAI {
       vertexai: true,
       project,
       // "global" has the widest Gemini model availability; override if needed.
-      location: process.env.GOOGLE_CLOUD_LOCATION || 'global',
+      location: locationOverride || process.env.GOOGLE_CLOUD_LOCATION || 'global',
     });
   }
 
@@ -172,6 +172,124 @@ function parseBase64Image(dataUri: string): { mimeType: string; data: string } {
   return { mimeType: 'image/jpeg', data: dataUri.replace(/^data:image\/[a-z]+;base64,/, '') };
 }
 
+// ---------------------------------------------------------------------------
+// Image generation (shared by transform, edit, create and AnimeLock)
+// ---------------------------------------------------------------------------
+// Models are tried in order until one returns an image. Both defaults are GA on
+// Vertex AI at location "global" and also exist on the Gemini Developer API:
+// - gemini-nano-banana-2.1 (Nano Banana 2.1, global only on Vertex)
+// - gemini-3.1-flash-image (Nano Banana 2, global / us / eu on Vertex)
+// The old *-preview image ids and all Imagen 3/4 models were retired on Vertex
+// in 2026, so they are not used. Override with IMAGE_MODELS="id1,id2".
+const DEFAULT_IMAGE_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image'];
+const IMAGE_ASPECT_RATIOS = ['1:1', '3:4', '4:3', '9:16', '16:9'];
+
+function getImageModels(): string[] {
+  const fromEnv = (process.env.IMAGE_MODELS || '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  return fromEnv.length ? fromEnv : DEFAULT_IMAGE_MODELS;
+}
+
+// Gemini image models are served from "global" on Vertex, even if
+// GOOGLE_CLOUD_LOCATION points text calls at a region. Override with
+// GOOGLE_CLOUD_IMAGE_LOCATION. Ignored in API-key mode.
+function getImageClient(): GoogleGenAI {
+  return getGeminiClient(process.env.GOOGLE_CLOUD_IMAGE_LOCATION || 'global');
+}
+
+function normalizeAspectRatio(aspectRatio: unknown, fallback = '3:4'): string {
+  return typeof aspectRatio === 'string' && IMAGE_ASPECT_RATIOS.includes(aspectRatio) ? aspectRatio : fallback;
+}
+
+type ImagePart = { inlineData: { mimeType: string; data: string } } | { text: string };
+
+interface ImageResult {
+  imageUrl: string;
+  usedModel: string;
+  notes: string;
+  lastError: any;
+  missingImageReason: string;
+}
+
+async function generateImage(ai: GoogleGenAI, parts: ImagePart[], aspectRatio: string): Promise<ImageResult> {
+  const result: ImageResult = { imageUrl: '', usedModel: '', notes: '', lastError: null, missingImageReason: '' };
+
+  for (const modelName of getImageModels()) {
+    try {
+      console.log(`Image generation with model: ${modelName} (${useVertexAI() ? 'Vertex AI' : 'API key'})`);
+      const response = await ai.models.generateContent({
+        model: modelName,
+        contents: { parts },
+        config: {
+          responseModalities: [Modality.TEXT, Modality.IMAGE],
+          imageConfig: {
+            aspectRatio: normalizeAspectRatio(aspectRatio) as any,
+            imageSize: '1K',
+          },
+        },
+      });
+
+      let notes = '';
+      const candidate = response.candidates?.[0];
+      for (const part of candidate?.content?.parts ?? []) {
+        if (part.inlineData?.data) {
+          const outMime = part.inlineData.mimeType || 'image/png';
+          result.imageUrl = `data:${outMime};base64,${part.inlineData.data}`;
+        } else if (part.text) {
+          notes += part.text + ' ';
+        }
+      }
+
+      if (result.imageUrl) {
+        result.usedModel = modelName;
+        result.notes = notes.trim();
+        return result;
+      }
+
+      const missingImage = describeMissingImage(response);
+      const reasonParts = [
+        missingImage.finishReason ? `finishReason=${String(missingImage.finishReason)}` : '',
+        missingImage.blockReason ? `blockReason=${String(missingImage.blockReason)}` : '',
+        missingImage.text ? `text=${missingImage.text}` : '',
+      ].filter(Boolean);
+      result.missingImageReason = reasonParts.join('; ') || 'model returned no image part';
+      console.error(`Model ${modelName} returned no image part:`, missingImage);
+    } catch (err: any) {
+      console.error(`Model ${modelName} image generation failed:`, describeGoogleError(err));
+      result.lastError = err;
+    }
+  }
+
+  return result;
+}
+
+function sendImageFailure(res: express.Response, result: ImageResult) {
+  const parsed = parseGenAIError(result.lastError);
+  const googleError = result.lastError ? describeGoogleError(result.lastError) : null;
+  const reason = googleError ? formatGoogleError(googleError) : result.missingImageReason || parsed.message;
+  return res.status(parsed.isQuotaError ? 429 : 500).json({
+    error: parsed.isQuotaError ? parsed.message : reason,
+    isQuotaError: parsed.isQuotaError,
+    details: googleError?.message || result.missingImageReason || undefined,
+  });
+}
+
+// AnimeLock: one fixed prompt + a reference photo -> consistent MAPPA-style 2D cel
+// frame in vertical 9:16. The prompt is intentionally locked (new photos carry the
+// outfit and setting). Set ANIMELOCK_PROMPT to swap in a private locked prompt
+// without committing it to this repo.
+const DEFAULT_ANIMELOCK_PROMPT = `Redraw the person in this reference photo as a single frame of modern 2D Japanese TV anime in a locked MAPPA-style cel look (Jujutsu Kaisen / Chainsaw Man era).
+STYLE (never changes): clean, confident ink linework with consistent line weight; flat cel colors with hard-edged two-tone shadows and crisp rim light; bold, high-contrast cinematic grading. Pure 2D cel animation only: no painterly or semi-realistic rendering, no photographic textures, no 3D look, no half-photo/half-drawing blend.
+IDENTITY (match the photo exactly): face structure, skin tone, hair or locs and their colors, glasses, tattoos, body proportions, pose and expression. The viewer must instantly recognize the same person.
+FROM THE PHOTO: keep the exact clothing (cut, color, fit, prints, waistbands) and the setting and lighting direction, redrawn as an anime background.
+FRAME: vertical 9:16, full-frame composition with the subject fully in frame. One single image. No text, captions, logos, watermarks, borders or split panels.`;
+
+function getAnimeLockPrompt(): string {
+  return (process.env.ANIMELOCK_PROMPT || '').trim() || DEFAULT_ANIMELOCK_PROMPT;
+}
+
 /**
  * 1. Deep Feature & Garment Analysis using gemini-3.8-flash
  * Scans the user's portrait/outfit and identifies distinct facial features, hair structure,
@@ -251,7 +369,7 @@ Only output pure JSON. Do not wrap in markdown quotes if possible or use standar
 });
 
 /**
- * 2. Anime Transformation using gemini-nano-banana-2.1
+ * 2. Anime Transformation (Nano Banana 2.1, falls back to gemini-3.1-flash-image)
  * Preserves user's identity and exact garments into an authentic anime art style.
  */
 app.post('/api/transform-anime', async (req, res) => {
@@ -271,7 +389,7 @@ app.post('/api/transform-anime', async (req, res) => {
       return res.status(400).json({ error: 'Image data is required' });
     }
 
-    const ai = getGeminiClient();
+    const ai = getImageClient();
     const { mimeType, data } = parseBase64Image(imageBase64);
 
     // Style preset descriptions tailored for authentic Japanese anime aesthetics
@@ -357,94 +475,22 @@ CORE RULES:
 ${customPrompt ? `Additional User Direction: ${customPrompt}` : ''}
 Output a complete, high-resolution anime illustration.`;
 
-    // Nano Banana 2.1 is the image model documented for new projects.
-    // https://ai.google.dev/gemini-api/docs/image-generation
-    const candidateModels = ['gemini-nano-banana-2.1'];
-
-    let lastError: any = null;
-    let missingImageReason = '';
-    let animeImageUrl = '';
-    let usedModel = '';
-    let responseNotes = '';
-
-    for (const modelName of candidateModels) {
-      try {
-        console.log(`Attempting transformation with model: ${modelName}`);
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType,
-                  data,
-                },
-              },
-              {
-                text: masterPrompt,
-              },
-            ],
-          },
-          config: {
-            imageConfig: {
-              aspectRatio: (['1:1', '3:4', '4:3', '9:16', '16:9'].includes(aspectRatio) ? aspectRatio : '3:4') as any,
-              imageSize: '1K',
-            },
-          },
-        });
-
-        const candidate = response.candidates?.[0];
-        if (candidate?.content?.parts) {
-          for (const part of candidate.content.parts) {
-            if (part.inlineData && part.inlineData.data) {
-              const outMime = part.inlineData.mimeType || 'image/png';
-              animeImageUrl = `data:${outMime};base64,${part.inlineData.data}`;
-            } else if (part.text) {
-              responseNotes += part.text + ' ';
-            }
-          }
-        }
-
-        if (animeImageUrl) {
-          usedModel = modelName;
-          break;
-        }
-
-        const missingImage = describeMissingImage(response);
-        const reasonParts = [
-          missingImage.finishReason ? `finishReason=${String(missingImage.finishReason)}` : '',
-          missingImage.blockReason ? `blockReason=${String(missingImage.blockReason)}` : '',
-          missingImage.text ? `text=${missingImage.text}` : '',
-        ].filter(Boolean);
-        missingImageReason = reasonParts.join('; ') || 'model returned no image part';
-        console.error(`Model ${modelName} returned no image part:`, missingImage);
-      } catch (err: any) {
-        const googleError = describeGoogleError(err);
-        console.error(`Model ${modelName} image generation failed:`, googleError);
-        lastError = err;
-      }
-    }
-
-    if (!animeImageUrl) {
-      const parsed = parseGenAIError(lastError);
-      const googleError = lastError ? describeGoogleError(lastError) : null;
-      const reason = googleError
-        ? formatGoogleError(googleError)
-        : missingImageReason || parsed.message;
-      return res.status(parsed.isQuotaError ? 429 : 500).json({
-        error: parsed.isQuotaError ? parsed.message : reason,
-        isQuotaError: parsed.isQuotaError,
-        details: googleError?.message || missingImageReason || undefined,
-      });
+    const result = await generateImage(
+      ai,
+      [{ inlineData: { mimeType, data } }, { text: masterPrompt }],
+      aspectRatio
+    );
+    if (!result.imageUrl) {
+      return sendImageFailure(res, result);
     }
 
     res.json({
       success: true,
-      animeImageUrl,
-      usedModel,
+      animeImageUrl: result.imageUrl,
+      usedModel: result.usedModel,
       stylePreset,
       undergarmentSilhouette,
-      notes: responseNotes.trim(),
+      notes: result.notes,
     });
   } catch (error: any) {
     console.error('Transformation error:', error);
@@ -473,85 +519,27 @@ app.post('/api/edit-anime', async (req, res) => {
       return res.status(400).json({ error: 'currentAnimeImage and editPrompt are required' });
     }
 
-    const ai = getGeminiClient();
+    const ai = getImageClient();
     const { mimeType, data } = parseBase64Image(currentAnimeImage);
 
     const fullEditPrompt = `Edit this anime image according to these specific instructions while strictly maintaining the character's facial identity, anime art style, and clothing continuity:
 ${editPrompt}
 Ensure professional Japanese anime studio production quality.`;
 
-    const candidateModels = [
-      'gemini-3.1-flash-image-preview',
-      'gemini-3.1-flash-image',
-      'gemini-3.1-flash-lite-image',
-    ];
-
-    let lastError: any = null;
-    let editedImageUrl = '';
-    let usedModel = '';
-    let responseNotes = '';
-
-    for (const modelName of candidateModels) {
-      try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType,
-                  data,
-                },
-              },
-              {
-                text: fullEditPrompt,
-              },
-            ],
-          },
-          config: {
-            imageConfig: {
-              aspectRatio: (['1:1', '3:4', '4:3', '9:16', '16:9'].includes(aspectRatio) ? aspectRatio : '3:4') as any,
-              imageSize: '1K',
-            },
-          },
-        });
-
-        const candidate = response.candidates?.[0];
-        if (candidate?.content?.parts) {
-          for (const part of candidate.content.parts) {
-            if (part.inlineData && part.inlineData.data) {
-              const outMime = part.inlineData.mimeType || 'image/png';
-              editedImageUrl = `data:${outMime};base64,${part.inlineData.data}`;
-            } else if (part.text) {
-              responseNotes += part.text + ' ';
-            }
-          }
-        }
-
-        if (editedImageUrl) {
-          usedModel = modelName;
-          break;
-        }
-      } catch (err: any) {
-        console.warn(`Edit with ${modelName} failed:`, err?.message || err);
-        lastError = err;
-      }
-    }
-
-    if (!editedImageUrl) {
-      const parsed = parseGenAIError(lastError);
-      return res.status(parsed.isQuotaError ? 429 : 500).json({
-        error: parsed.message,
-        isQuotaError: parsed.isQuotaError,
-        details: lastError?.message || lastError?.toString(),
-      });
+    const result = await generateImage(
+      ai,
+      [{ inlineData: { mimeType, data } }, { text: fullEditPrompt }],
+      aspectRatio
+    );
+    if (!result.imageUrl) {
+      return sendImageFailure(res, result);
     }
 
     res.json({
       success: true,
-      editedImageUrl,
-      usedModel,
-      notes: responseNotes.trim(),
+      editedImageUrl: result.imageUrl,
+      usedModel: result.usedModel,
+      notes: result.notes,
     });
   } catch (error: any) {
     console.error('Edit error:', error);
@@ -576,67 +564,59 @@ app.post('/api/create-image', async (req, res) => {
       return res.status(400).json({ error: 'Prompt is required' });
     }
 
-    const ai = getGeminiClient();
+    const ai = getImageClient();
 
     const fullPrompt = `Masterpiece Japanese anime artwork, high-definition anime film still in ${stylePreset} style: ${prompt}. Pristine line art, exquisite anime cel-shading, vibrant cinematic lighting, highly detailed garments and textures.`;
 
-    const candidateModels = [
-      'gemini-3.1-flash-image-preview',
-      'gemini-3.1-flash-image',
-      'gemini-3.1-flash-lite-image',
-    ];
-
-    let lastError: any = null;
-    let imageUrl = '';
-    let usedModel = '';
-
-    for (const modelName of candidateModels) {
-      try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: {
-            parts: [{ text: fullPrompt }],
-          },
-          config: {
-            imageConfig: {
-              aspectRatio: (['1:1', '3:4', '4:3', '9:16', '16:9'].includes(aspectRatio) ? aspectRatio : '3:4') as any,
-              imageSize: '1K',
-            },
-          },
-        });
-
-        const candidate = response.candidates?.[0];
-        if (candidate?.content?.parts) {
-          for (const part of candidate.content.parts) {
-            if (part.inlineData && part.inlineData.data) {
-              const outMime = part.inlineData.mimeType || 'image/png';
-              imageUrl = `data:${outMime};base64,${part.inlineData.data}`;
-              break;
-            }
-          }
-        }
-
-        if (imageUrl) {
-          usedModel = modelName;
-          break;
-        }
-      } catch (err: any) {
-        lastError = err;
-      }
+    const result = await generateImage(ai, [{ text: fullPrompt }], aspectRatio);
+    if (!result.imageUrl) {
+      return sendImageFailure(res, result);
     }
 
-    if (!imageUrl) {
-      const parsed = parseGenAIError(lastError);
-      return res.status(parsed.isQuotaError ? 429 : 500).json({
-        error: parsed.message,
-        isQuotaError: parsed.isQuotaError,
-        details: lastError?.message || lastError?.toString(),
-      });
-    }
-
-    res.json({ success: true, imageUrl, usedModel });
+    res.json({ success: true, imageUrl: result.imageUrl, usedModel: result.usedModel });
   } catch (error: any) {
     console.error('Create image error:', error);
+    const parsed = parseGenAIError(error);
+    res.status(parsed.isQuotaError ? 429 : 500).json({
+      error: parsed.message,
+      isQuotaError: parsed.isQuotaError,
+      details: error.toString(),
+    });
+  }
+});
+
+/**
+ * 5. AnimeLock: reference photo + fixed locked prompt -> MAPPA-style 2D cel, vertical 9:16.
+ * The prompt never changes per request; the photo carries outfit and setting.
+ */
+app.post('/api/animelock', async (req, res) => {
+  try {
+    const { imageBase64 } = req.body;
+    if (!imageBase64) {
+      return res.status(400).json({ error: 'Image data is required' });
+    }
+
+    const ai = getImageClient();
+    const { mimeType, data } = parseBase64Image(imageBase64);
+    const result = await generateImage(
+      ai,
+      [{ inlineData: { mimeType, data } }, { text: getAnimeLockPrompt() }],
+      '9:16'
+    );
+    if (!result.imageUrl) {
+      return sendImageFailure(res, result);
+    }
+
+    res.json({
+      success: true,
+      animeImageUrl: result.imageUrl,
+      usedModel: result.usedModel,
+      stylePreset: 'AnimeLock',
+      aspectRatio: '9:16',
+      notes: result.notes,
+    });
+  } catch (error: any) {
+    console.error('AnimeLock error:', error);
     const parsed = parseGenAIError(error);
     res.status(parsed.isQuotaError ? 429 : 500).json({
       error: parsed.message,
@@ -663,6 +643,7 @@ async function setupVite() {
   }
 
   console.log(`Gemini backend: ${useVertexAI() ? 'Vertex AI' : 'Gemini Developer API (API key)'}`);
+  console.log(`Image models: ${getImageModels().join(', ')}`);
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
   });
