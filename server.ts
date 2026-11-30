@@ -6,6 +6,7 @@ import { GoogleGenAI, Modality } from '@google/genai';
 import { normalizeImageInput, ImageInputError, IMAGE_READ_ERROR, type InlineImage } from './server/imageInput.ts';
 import { isSafetyBlockedResponse, softenPartsForSafety, SAFETY_BLOCK_MESSAGE } from './server/safetyRetry.ts';
 import { isFalConfigured, runFalImageFallback, FalFallbackError } from './server/falFallback.ts';
+import { isHfFallbackEnabled, runHfImageFallback, HfFallbackError } from './server/hfFallback.ts';
 
 dotenv.config();
 
@@ -229,7 +230,9 @@ interface ImageResult {
   // True when the image came from the one-time softened safety retry.
   softened: boolean;
   // Which backend produced the image.
-  provider: 'google' | 'fal';
+  provider: 'google' | 'huggingface' | 'fal';
+  // Set when the free Hugging Face fallback was attempted and failed (already redacted).
+  hfError?: string;
   // Set when the Fal fallback was attempted and failed (already redacted).
   falError?: string;
 }
@@ -326,25 +329,48 @@ async function generateImageWithSafetyRetry(
   console.warn(`[${route}] softened retry failed: safetyBlocked=${retry.safetyBlocked ? 'yes' : 'no'} softened=yes`);
   if (!retry.safetyBlocked) return retry;
 
-  // Last resort: Fal image-to-image with the ORIGINAL prompt + reference photo.
-  // Only for requests that carry a reference image, and only when FAL_KEY is set.
+  // Fallbacks use the ORIGINAL prompt + reference photo, so they only apply to requests
+  // that carry a reference image. Order: free Hugging Face Spaces, then Fal (FAL_KEY only).
   const imagePart = parts.find((p): p is { inlineData: { mimeType: string; data: string } } => 'inlineData' in p);
   const textPart = parts.find((p): p is { text: string } => 'text' in p);
   if (!imagePart || !textPart) {
-    console.warn(`[${route}] fal fallback skipped: no reference image`);
+    console.warn(`[${route}] fallbacks skipped: no reference image`);
     return retry;
   }
+  const imageDataUri = `data:${imagePart.inlineData.mimeType};base64,${imagePart.inlineData.data}`;
+  const ratio = normalizeAspectRatio(aspectRatio);
+
+  if (isHfFallbackEnabled()) {
+    try {
+      console.warn(`[${route}] trying free huggingface fallback`);
+      const hf = await runHfImageFallback(textPart.text, imageDataUri, ratio);
+      console.log(`[${route}] image ok: provider=huggingface model=${hf.usedModel} softened=no`);
+      return {
+        imageUrl: hf.imageUrl,
+        usedModel: hf.usedModel,
+        notes: hf.notes,
+        lastError: null,
+        missingImageReason: '',
+        safetyBlocked: false,
+        softened: false,
+        provider: 'huggingface',
+      };
+    } catch (err) {
+      const message = err instanceof HfFallbackError ? err.message : 'huggingface fallback failed';
+      console.error(`[${route}] huggingface fallback failed: ${message}`);
+      retry.hfError = message;
+    }
+  } else {
+    console.warn(`[${route}] huggingface fallback skipped: HF_FALLBACK=off`);
+  }
+
   if (!isFalConfigured()) {
     console.warn(`[${route}] fal fallback skipped: FAL_KEY not set`);
     return retry;
   }
   try {
     console.warn(`[${route}] trying fal fallback`);
-    const fal = await runFalImageFallback(
-      textPart.text,
-      `data:${imagePart.inlineData.mimeType};base64,${imagePart.inlineData.data}`,
-      normalizeAspectRatio(aspectRatio)
-    );
+    const fal = await runFalImageFallback(textPart.text, imageDataUri, ratio);
     console.log(`[${route}] image ok: provider=fal model=${fal.usedModel} softened=no`);
     return {
       imageUrl: fal.imageUrl,
@@ -370,8 +396,10 @@ function sendImageFailure(res: express.Response, result: ImageResult) {
       error: SAFETY_BLOCK_MESSAGE,
       isSafetyBlock: true,
       softenedRetryTried: result.softened,
+      hfTried: !!result.hfError,
+      hfQuotaHit: !!result.hfError && /quota/i.test(result.hfError),
       falTried: !!result.falError,
-      details: [result.missingImageReason, result.falError].filter(Boolean).join(' | ') || undefined,
+      details: [result.missingImageReason, result.hfError, result.falError].filter(Boolean).join(' | ') || undefined,
     });
   }
   const parsed = parseGenAIError(result.lastError);

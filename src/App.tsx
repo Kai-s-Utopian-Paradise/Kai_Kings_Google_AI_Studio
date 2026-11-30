@@ -31,7 +31,7 @@ import { HistoryDrawer } from './components/HistoryDrawer';
 import { TextToAnimeModal } from './components/TextToAnimeModal';
 import { FeatureAnalysis, TransformationItem, UndergarmentSilhouette, normalizeSilhouette } from './types';
 import { SampleGarmentPreset } from './data/samplePresets';
-import { friendlyImageError, isSafetyBlockResponse, SOFTENED_NOTE, FAL_NOTE } from './lib/imageErrors';
+import { friendlyImageError, isSafetyBlockResponse, SOFTENED_NOTE, FAL_NOTE, HF_NOTE } from './lib/imageErrors';
 
 export default function App() {
   // Image State
@@ -60,6 +60,8 @@ export default function App() {
   const [wasSoftened, setWasSoftened] = useState<boolean>(false);
   // True when the current result was rendered by the Fal fallback.
   const [viaFal, setViaFal] = useState<boolean>(false);
+  // True when the current result was rendered by the free Hugging Face fallback.
+  const [viaHf, setViaHf] = useState<boolean>(false);
 
   // Modal Visibility State
   const [isCameraOpen, setIsCameraOpen] = useState<boolean>(false);
@@ -201,6 +203,7 @@ export default function App() {
       setIsSafetyBlocked(false);
       setWasSoftened(!!data.softened);
       setViaFal(data.provider === 'fal');
+      setViaHf(data.provider === 'huggingface');
 
       const generatedUrl = data.animeImageUrl;
       // Keep follow-up edits in the AnimeLock vertical frame.
@@ -225,7 +228,7 @@ export default function App() {
         usedModel: data.usedModel,
         notes: data.notes,
         softened: !!data.softened,
-        provider: data.provider === 'fal' ? 'fal' : 'google',
+        provider: data.provider === 'fal' || data.provider === 'huggingface' ? data.provider : 'google',
       };
 
       setSavedHistory((prev) => [newItem, ...prev.slice(0, 24)]);
@@ -269,6 +272,7 @@ export default function App() {
       setIsSafetyBlocked(false);
       setWasSoftened(!!data.softened);
       setViaFal(data.provider === 'fal');
+      setViaHf(data.provider === 'huggingface');
 
       const updatedUrl = data.editedImageUrl;
       setTransformedAnimeImage(updatedUrl);
@@ -296,6 +300,7 @@ export default function App() {
     setTransformedAnimeImage(item.currentAnimeImage);
     setWasSoftened(!!item.softened);
     setViaFal(item.provider === 'fal');
+    setViaHf(item.provider === 'huggingface');
     setHistoryVersions(item.historyVersions || [item.currentAnimeImage]);
     setActiveVersionIndex((item.historyVersions?.length || 1) - 1);
     setSelectedStyle(item.stylePreset);
@@ -479,6 +484,12 @@ export default function App() {
                   <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-950/40 border border-amber-800/60 text-[11px] text-amber-200">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
                     <span>{SOFTENED_NOTE}</span>
+                  </div>
+                )}
+                {viaHf && (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-violet-950/40 border border-violet-800/60 text-[11px] text-violet-200">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-violet-400" />
+                    <span>{HF_NOTE}</span>
                   </div>
                 )}
                 {viaFal && (
