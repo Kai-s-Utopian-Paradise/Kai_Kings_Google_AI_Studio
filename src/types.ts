@@ -84,4 +84,6 @@ export interface TransformationItem {
   analysis?: FeatureAnalysis;
   usedModel?: string;
   notes?: string;
+  softened?: boolean;
+  provider?: 'google' | 'fal';
 }

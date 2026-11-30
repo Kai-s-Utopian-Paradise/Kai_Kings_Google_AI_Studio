@@ -31,6 +31,7 @@ import { HistoryDrawer } from './components/HistoryDrawer';
 import { TextToAnimeModal } from './components/TextToAnimeModal';
 import { FeatureAnalysis, TransformationItem, UndergarmentSilhouette, normalizeSilhouette } from './types';
 import { SampleGarmentPreset } from './data/samplePresets';
+import { friendlyImageError, isSafetyBlockResponse, SOFTENED_NOTE, FAL_NOTE } from './lib/imageErrors';
 
 export default function App() {
   // Image State
@@ -54,6 +55,11 @@ export default function App() {
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isQuotaExhausted, setIsQuotaExhausted] = useState<boolean>(false);
+  const [isSafetyBlocked, setIsSafetyBlocked] = useState<boolean>(false);
+  // True when the current result came from the softened safety retry.
+  const [wasSoftened, setWasSoftened] = useState<boolean>(false);
+  // True when the current result was rendered by the Fal fallback.
+  const [viaFal, setViaFal] = useState<boolean>(false);
 
   // Modal Visibility State
   const [isCameraOpen, setIsCameraOpen] = useState<boolean>(false);
@@ -185,11 +191,16 @@ export default function App() {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        if (data.isQuotaError || res.status === 429) {
+        const safetyBlock = isSafetyBlockResponse(data);
+        setIsSafetyBlocked(safetyBlock);
+        if (!safetyBlock && (data.isQuotaError || res.status === 429)) {
           setIsQuotaExhausted(true);
         }
-        throw new Error(data.error || 'Anime transformation failed');
+        throw new Error(friendlyImageError(data, 'Anime transformation failed'));
       }
+      setIsSafetyBlocked(false);
+      setWasSoftened(!!data.softened);
+      setViaFal(data.provider === 'fal');
 
       const generatedUrl = data.animeImageUrl;
       // Keep follow-up edits in the AnimeLock vertical frame.
@@ -213,6 +224,8 @@ export default function App() {
         analysis: analysis || undefined,
         usedModel: data.usedModel,
         notes: data.notes,
+        softened: !!data.softened,
+        provider: data.provider === 'fal' ? 'fal' : 'google',
       };
 
       setSavedHistory((prev) => [newItem, ...prev.slice(0, 24)]);
@@ -246,11 +259,16 @@ export default function App() {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        if (data.isQuotaError || res.status === 429) {
+        const safetyBlock = isSafetyBlockResponse(data);
+        setIsSafetyBlocked(safetyBlock);
+        if (!safetyBlock && (data.isQuotaError || res.status === 429)) {
           setIsQuotaExhausted(true);
         }
-        throw new Error(data.error || 'Failed to edit image');
+        throw new Error(friendlyImageError(data, 'Failed to edit image'));
       }
+      setIsSafetyBlocked(false);
+      setWasSoftened(!!data.softened);
+      setViaFal(data.provider === 'fal');
 
       const updatedUrl = data.editedImageUrl;
       setTransformedAnimeImage(updatedUrl);
@@ -276,6 +294,8 @@ export default function App() {
   const handleLoadHistoryItem = (item: TransformationItem) => {
     setReferenceImage(item.originalImage);
     setTransformedAnimeImage(item.currentAnimeImage);
+    setWasSoftened(!!item.softened);
+    setViaFal(item.provider === 'fal');
     setHistoryVersions(item.historyVersions || [item.currentAnimeImage]);
     setActiveVersionIndex((item.historyVersions?.length || 1) - 1);
     setSelectedStyle(item.stylePreset);
@@ -330,7 +350,11 @@ export default function App() {
             <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
             <div className="flex-1 space-y-1">
               <span className="font-bold text-sm text-white block">
-                {isQuotaExhausted ? 'Paid Gemini API Key Required for Image Generation' : 'Transformation Notice'}
+                {isQuotaExhausted
+                  ? 'Paid Gemini API Key Required for Image Generation'
+                  : isSafetyBlocked
+                    ? "Blocked by Google's Safety Filter"
+                    : 'Transformation Notice'}
               </span>
               <p className="text-zinc-300 leading-relaxed">{errorMessage}</p>
               {isQuotaExhausted && (
@@ -345,6 +369,7 @@ export default function App() {
               onClick={() => {
                 setErrorMessage(null);
                 setIsQuotaExhausted(false);
+                setIsSafetyBlocked(false);
               }}
               className="text-rose-400 hover:text-white text-xs underline shrink-0 mt-1 sm:mt-0"
             >
@@ -450,6 +475,19 @@ export default function App() {
           <div className="lg:col-span-7 space-y-5">
             {transformedAnimeImage && referenceImage ? (
               <>
+                {wasSoftened && (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-950/40 border border-amber-800/60 text-[11px] text-amber-200">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                    <span>{SOFTENED_NOTE}</span>
+                  </div>
+                )}
+                {viaFal && (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-sky-950/40 border border-sky-800/60 text-[11px] text-sky-200">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+                    <span>{FAL_NOTE}</span>
+                  </div>
+                )}
+
                 {/* Interactive Split Slider Comparison Viewer */}
                 <ComparisonViewer
                   originalImage={referenceImage}
