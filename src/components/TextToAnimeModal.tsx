@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Wand2, Sparkles, Loader2, Download, AlertCircle } from 'lucide-react';
 import { ANIME_STYLES } from '../data/samplePresets';
+import { friendlyImageError, SOFTENED_NOTE } from '../lib/imageErrors';
 
 interface TextToAnimeModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ export const TextToAnimeModal: React.FC<TextToAnimeModalProps> = ({
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [wasSoftened, setWasSoftened] = useState<boolean>(false);
 
   if (!isOpen) return null;
 
@@ -41,10 +43,11 @@ export const TextToAnimeModal: React.FC<TextToAnimeModalProps> = ({
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to create anime image');
+        throw new Error(friendlyImageError(data, 'Failed to create anime image'));
       }
 
       setGeneratedImage(data.imageUrl);
+      setWasSoftened(!!data.softened);
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Error creating anime image. Please try again.');
@@ -171,6 +174,9 @@ export const TextToAnimeModal: React.FC<TextToAnimeModalProps> = ({
                 <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                 Created Anime Art
               </span>
+              {wasSoftened && (
+                <span className="block text-[11px] text-amber-300">{SOFTENED_NOTE}</span>
+              )}
               <div className="relative aspect-[3/4] max-h-96 rounded-xl overflow-hidden bg-black border border-zinc-800 mx-auto">
                 <img
                   src={generatedImage}
