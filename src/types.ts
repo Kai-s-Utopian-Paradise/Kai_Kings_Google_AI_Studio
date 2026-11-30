@@ -85,5 +85,5 @@ export interface TransformationItem {
   usedModel?: string;
   notes?: string;
   softened?: boolean;
-  provider?: 'google' | 'fal';
+  provider?: 'google' | 'huggingface' | 'fal';
 }
