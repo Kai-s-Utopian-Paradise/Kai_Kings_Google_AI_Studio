@@ -420,7 +420,10 @@ const DEFAULT_ANIMELOCK_PROMPT = `Redraw the person in this reference photo as a
 STYLE (never changes): clean, confident ink linework with consistent line weight; flat cel colors with hard-edged two-tone shadows and crisp rim light; bold, high-contrast cinematic grading. Pure 2D cel animation only: no painterly or semi-realistic rendering, no photographic textures, no 3D look, no half-photo/half-drawing blend.
 IDENTITY (match the photo exactly): face structure, skin tone, hair or locs and their colors, glasses, tattoos, body proportions, pose and expression. The viewer must instantly recognize the same person.
 FROM THE PHOTO: keep the exact clothing (cut, color, fit, prints, waistbands) and the setting and lighting direction, redrawn as an anime background.
-FRAME: vertical 9:16, full-frame composition with the subject fully in frame. One single image. No text, captions, logos, watermarks, borders or split panels.`;
+FRAME: vertical 9:16. Keep the source photo's exact crop, framing and camera angle (distance, height and tilt): do not zoom out, re-frame, rotate or reveal parts of the body or scene that the photo does not show. One single image. No text, captions, logos, watermarks, borders or split panels.
+NO FACE ADDED: if the photo shows the subject from behind or with the head out of frame, keep it that way. Do not invent a face, profile, glasses, ears, neck or shoulders; if hair or locs are only a blur at the edge, draw only dark hair or locs there.
+NO TEXT ANYWHERE: no letters, words, numbers, logos, brand marks or watermarks, including on clothing, waistbands and trims.
+PRINTS AND TRIM EXACT: keep every print or pattern exactly as in the photo (for example tiger stripes stay tiger stripes at the same scale, direction and colors); never invent, simplify, blur or replace a print. Keep lace trim details (scalloped lace edges on waistbands and leg lines) and the garment's silhouette and fit.`;
 
 function getAnimeLockPrompt(): string {
   return (process.env.ANIMELOCK_PROMPT || '').trim() || DEFAULT_ANIMELOCK_PROMPT;
