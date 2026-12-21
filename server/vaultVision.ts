@@ -66,7 +66,7 @@ function buildPrompt(mediaType: string, durationSec: number, fileName: string): 
     '- cut: exactly one of "Thong", "G-String", "Side-Tie G-String", "Cheeky Brief", "Low-Rise Bikini Brief". If the back is not visible, choose "Thong". Never answer just "briefs".',
     '- faceVisible: boolean. true if any part of a human face, eyes, or an identifiable head/face is visible anywhere in the frame; false if faceless, cropped chin-down, or a back view.',
     '- hasToy: boolean. true if any adult toy (dildo, plug, vibrator, etc.) is visible.',
-    '- album: exactly one of "Ready to Post", "Thong Archive", "Warm-Up Clips", "Toy Sets", "AI vs Real". Use "Toy Sets" if a toy is visible; "Warm-Up Clips" for a short clip; "AI vs Real" for AI/anime art; otherwise "Ready to Post" or "Thong Archive".',
+    '- album: exactly one of "Ready to Post", "Thong Archive", "Warm-Up Clips", "Toy Sets", "AI vs Real". Use "Toy Sets" if a toy is visible; "Warm-Up Clips" for a short clip; "AI vs Real" for AI/anime art; otherwise "Ready to Post" or "Thong Archive". Only choose "AI vs Real" if the image is clearly AI-generated or anime-style artwork, not merely a simple or flat photo.',
     '- title: punchy, audience-grabbing teaser title, no emojis, naming the real underwear color and exact cut.',
     '- caption: playful, confident, plain-text caption with NO emojis, using the exact cut name, ending with: ' + CROSS_PROMO,
     '- tags: space-separated hashtags including #Thong #MaleThong #Pantyboy #BlackMaleBooty #BoysInThongs plus color, cut and toy tags.',
