@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { normalizeImageInput, ImageInputError, IMAGE_READ_ERROR, type InlineImage } from './server/imageInput.ts';
+import { registerVaultVision } from './server/vaultVision.ts';
 import { isSafetyBlockedResponse, softenPartsForSafety, SAFETY_BLOCK_MESSAGE } from './server/safetyRetry.ts';
 import { isFalConfigured, runFalImageFallback, FalFallbackError } from './server/falFallback.ts';
 import { isHfFallbackEnabled, runHfImageFallback, HfFallbackError } from './server/hfFallback.ts';
@@ -434,6 +435,8 @@ function getAnimeLockPrompt(): string {
  * Scans the user's portrait/outfit and identifies distinct facial features, hair structure,
  * and intricate garment attributes (textures, patterns, color schemes, cuts, accessories).
  */
+registerVaultVision(app, { getClient: () => getGeminiClient(), getModel: () => getTextModel() });
+
 app.post('/api/analyze-features', async (req, res) => {
   try {
     const { imageBase64 } = req.body;
