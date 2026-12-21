@@ -61,10 +61,10 @@ function buildPrompt(mediaType: string, durationSec: number, fileName: string): 
   return [
     "You are cataloging an adult content creator's own consented photo (or a video frame) of himself wearing men's underwear. Analyze ONLY what is visible.",
     'Return ONLY a JSON object with exactly these keys:',
-    '- color: the color(s) of the UNDERWEAR garment itself, lowercase plain words (e.g. "orange", "hot pink", "black", "red and white"). Ignore shirts, tops, skin, towels and background.',
+    '- color: Identify the exact primary color(s) of ONLY the underwear garment (thong/g-string/brief) itself, lowercase plain words (e.g. "orange", "hot pink", "black") - ignore shirts, bedsheets, skin, walls, and background lighting. If the garment has a white base with colored print, say e.g. "white and red" or "white with holiday print" rather than guessing a tint from shadows.',
     '- pattern: exactly one of "Solid", "Print", "Lace / Mesh", "Satin / Metallic".',
     '- cut: exactly one of "Thong", "G-String", "Side-Tie G-String", "Cheeky Brief", "Low-Rise Bikini Brief". If the back is not visible, choose "Thong". Never answer just "briefs".',
-    '- faceVisible: boolean. true if any part of a human face, eyes, or an identifiable head/face is visible anywhere in the frame; false if faceless, cropped chin-down, or a back view.',
+    '- faceVisible: boolean. Return true ONLY when actual human facial features - eyes, nose, mouth, or a clear recognizable facial profile - are visibly present in the image. Return faceVisible: false for back/booty shots, neck-down or chin-down crops, shoulders, feet, hands, or hair/locs alone without visible eyes/nose/mouth. When unsure whether a face is visible, return false.',
     '- hasToy: boolean. true if any adult toy (dildo, plug, vibrator, etc.) is visible.',
     '- album: exactly one of "Ready to Post", "Thong Archive", "Warm-Up Clips", "Toy Sets", "AI vs Real". Use "Toy Sets" if a toy is visible; "Warm-Up Clips" for a short clip; "AI vs Real" for AI/anime art; otherwise "Ready to Post" or "Thong Archive". Only choose "AI vs Real" if the image is clearly AI-generated or anime-style artwork, not merely a simple or flat photo.',
     '- title: punchy, audience-grabbing teaser title, no emojis, naming the real underwear color and exact cut.',
